@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Танки 1990</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background-color: #222;
+            color: #fff;
+            font-family: 'Courier New', monospace;
+        }
+        
+        h1 {
+            color: #ffcc00;
+            text-shadow: 2px 2px 0 #000;
+            margin-bottom: 10px;
+        }
+        
+        .game-container {
+            position: relative;
+            margin: 20px auto;
+        }
+        
+        canvas {
+            border: 4px solid #666;
+            background-color: #000;
+            display: block;
+        }
+        
+        .controls {
+            margin-top: 20px;
+            text-align: center;
+            max-width: 600px;
+        }
+        
+        .controls p {
+            margin: 5px 0;
+            line-height: 1.5;
+        }
+        
+        .key {
+            display: inline-block;
+            padding: 2px 8px;
+            margin: 0 2px;
+            background-color: #444;
+            border: 1px solid #666;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        
+        .status {
+            display: flex;
+            justify-content: space-between;
+            width: 600px;
+            margin-bottom: 10px;
+            font-size: 18px;
+        }
+        
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.8);
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            display: none;
+        }
+        
+        button {
+            background-color: #ffcc00;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        
+        button:hover {
+            background-color: #ffaa00;
+        }
+    </style>
+</head>
+<body>
+    <h1>ТАНКИ 1990</h1>
+    
+    <div class="status">
+        <div>ЖИЗНИ: <span id="lives">3</span></div>
+        <div>УРОВЕНЬ: <span id="level">1</span></div>
+        <div>ВРАГИ: <span id="enemies">5</span></div>
+    </div>
+    
+    <div class="game-container">
+        <canvas id="gameCanvas" width="600" height="400"></canvas>
+        <div class="game-over" id="gameOver">
+            <h2 id="gameOverText">ИГРА ОКОНЧЕНА</h2>
+            <button id="restartButton">ИГРАТЬ СНОВА</button>
+        </div>
+    </div>
+    
+    <div class="controls">
+        <p>УПРАВЛЕНИЕ: <span class="key">←</span> <span class="key">↑</span> <span class="key">→</span> <span class="key">↓</span> - ДВИЖЕНИЕ | <span class="key">ПРОБЕЛ</span> - ОГОНЬ</p>
+        <p>ЦЕЛЬ: УНИЧТОЖИТЬ ВСЕХ ВРАЖЕСКИХ ТАНКОВ И УКЛОНЯТЬСЯ ОТ ИХ СНАРЯДОВ</p>
+    </div>
+
+    <script>
+        // Получаем элементы DOM
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const livesElement = document.getElementById('lives');
+        const levelElement = document.getElementById('level');
+        const enemiesElement = document.getElementById('enemies');
+        const gameOverElement = document.getElementById('gameOver');
+        const gameOverText = document.getElementById('gameOverText');
+        const restartButton = document.getElementById('restartButton');
+        
+        // Игровые переменные
+        let player, bullets = [], enemyBullets = [], enemies = [], walls = [];
+        let keys = {};
+        let gameRunning = true;
+        let level = 1;
+        let lives = 3;
+        let enemyCount = 5;
+        let lastShotTime = 0;
+        let lastEnemyShotTime = 0;
+        
+        // Класс игрока
+        class Player {
+            constructor() {
+                this.x = canvas.width / 2;
+                this.y = canvas.height - 50;
+                this.width = 30;
+                this.height = 30;
+                this.speed = 4;
+                this.direction = 0; // 0: вверх, 1: вправо, 2: вниз, 3: влево
+                this.color = '#00ff00';
+            }
+            
+            draw() {
+                ctx.fillStyle = this.color;
+                
+                // Рисуем корпус танка
+                ctx.fillRect(this.x - this.width/2, this.y - this.height/2, this.width, this.height);
+                
+                // Рисуем дуло в зависимости от направления
+                ctx.fillStyle = '#333';
+                switch(this.direction) {
+                    case 0: // вверх
+                        ctx.fillRect(this.x - 3, this.y - this.height/2 - 15, 6, 15);
+                        break;
+                    case 1: // вправо
+                        ctx.fillRect(this.x + this.width/2, this.y - 3, 15, 6);
+                        break;
+                    case 2: // вниз
+                        ctx.fillRect(this.x - 3, this.y + this.height/2, 6, 15);
+                        break;
+                    case 3: // влево
+                        ctx.fillRect(this.x - this.width/2 - 15, this.y - 3, 15, 6);
+                        break;
+                }
+            }
+            
+            update() {
+                // Обработка движения
+                if (keys['ArrowUp']) {
+                    this.y -= this.speed;
+                    this.direction = 0;
+                }
+                if (keys['ArrowDown']) {
+                    this.y += this.speed;
+                    this.direction = 2;
+                }
+                if (keys['ArrowLeft']) {
+                    this.x -= this.speed;
+                    this.direction = 3;
+                }
+                if (keys['ArrowRight']) {
+                    this.x += this.speed;
+                    this.direction = 1;
+                }
+                
+                // Ограничение движения в пределах игрового поля
+                this.x = Math.max(this.width/2, Math.min(canvas.width - this.width/2, this.x));
+                this.y = Math.max(this.height/2, Math.min(canvas.height - this.height/2, this.y));
+                
+                // Проверка столкновений со стенами
+                for (let wall of walls) {
+                    if (this.collidesWith(wall)) {
+                        // Отталкивание от стены
+                        if (keys['ArrowUp']) this.y += this.speed;
+                        if (keys['ArrowDown']) this.y -= this.speed;
+                        if (keys['ArrowLeft']) this.x += this.speed;
+                        if (keys['ArrowRight']) this.x -= this.speed;
+                    }
+                }
+            }
+            
+            shoot() {
+                const currentTime = Date.now();
+                if (currentTime - lastShotTime > 300) { // Ограничение скорости стрельбы
+                    let bulletX, bulletY;
+                    
+                    switch(this.direction) {
+                        case 0: // вверх
+                            bulletX = this.x;
+                            bulletY = this.y - this.height/2 - 10;
+                            break;
+                        case 1: // вправо
+                            bulletX = this.x + this.width/2 + 10;
+                            bulletY = this.y;
+                            break;
+                        case 2: // вниз
+                            bulletX = this.x;
+                            bulletY = this.y + this.height/2 + 10;
+                            break;
+                        case 3: // влево
+                            bulletX = this.x - this.width/2 - 10;
+                            bulletY = this.y;
+                            break;
+                    }
+                    
+                    bullets.push(new Bullet(bulletX, bulletY, this.direction, true));
+                    lastShotTime = currentTime;
+                }
+            }
+            
+            collidesWith(object) {
+                return this.x - this.width/2 < object.x + object.width &&
+                       this.x + this.width/2 > object.x &&
+                       this.y - this.height/2 < object.y + object.height &&
+                       this.y + this.height/2 > object.y;
+            }
+        }
+        
+        // Класс врага
+        class Enemy {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 30;
+                this.height = 30;
+                this.speed = 1.5;
+                this.direction = 0;
+                this.color = '#ff0000';
+                this.moveTimer = 0;
+                this.moveInterval = 60; // Смена направления каждые 60 кадров
+            }
+            
+            draw() {
+                ctx.fillStyle = this.color;
+                
+                // Рисуем корпус танка
+                ctx.fillRect(this.x - this.width/2, this.y - this.height/2, this.width, this.height);
+                
+                // Рисуем дуло в зависимости от направления
+                ctx.fillStyle = '#333';
+                switch(this.direction) {
+                    case 0: // вверх
+                        ctx.fillRect(this.x - 3, this.y - this.height/2 - 15, 6, 15);
+                        break;
+                    case 1: // вправо
+                        ctx.fillRect(this.x + this.width/2, this.y - 3, 15, 6);
+                        break;
+                    case 2: // вниз
+                        ctx.fillRect(this.x - 3, this.y + this.height/2, 6, 15);
+                        break;
+                    case 3: // влево
+                        ctx.fillRect(this.x - this.width/2 - 15, this.y - 3, 15, 6);
+                        break;
+                }
+            }
+            
+            update() {
+                // Простой ИИ: случайное движение и периодическая смена направления
+                this.moveTimer++;
+                if (this.moveTimer >= this.moveInterval) {
+                    this.direction = Math.floor(Math.random() * 4);
+                    this.moveTimer = 0;
+                    
+                    // Случайный выстрел
+                    if (Math.random() < 0.3) {
+                        this.shoot();
+                    }
+                }
+                
+                // Движение в текущем направлении
+                switch(this.direction) {
+                    case 0: // вверх
+                        this.y -= this.speed;
+                        break;
+                    case 1: // вправо
+                        this.x += this.speed;
+                        break;
+                    case 2: // вниз
+                        this.y += this.speed;
+                        break;
+                    case 3: // влево
+                        this.x -= this.speed;
+                        break;
+                }
+                
+                // Ограничение движения в пределах игрового поля
+                this.x = Math.max(this.width/2, Math.min(canvas.width - this.width/2, this.x));
+                this.y = Math.max(this.height/2, Math.min(canvas.height - this.height/2, this.y));
+                
+                // Проверка столкновений со стенами
+                for (let wall of walls) {
+                    if (this.collidesWith(wall)) {
+                        // Отталкивание от стены и смена направления
+                        switch(this.direction) {
+                            case 0: this.y += this.speed; break;
+                            case 1: this.x -= this.speed; break;
+                            case 2: this.y -= this.speed; break;
+                            case 3: this.x += this.speed; break;
+                        }
+                        this.direction = Math.floor(Math.random() * 4);
+                    }
+                }
+            }
+            
+            shoot() {
+                const currentTime = Date.now();
+                if (currentTime - lastEnemyShotTime > 500) { // Ограничение скорости стрельбы врагов
+                    let bulletX, bulletY;
+                    
+                    switch(this.direction) {
+                        case 0: // вверх
+                            bulletX = this.x;
+                            bulletY = this.y - this.height/2 - 10;
+                            break;
+                        case 1: // вправо
+                            bulletX = this.x + this.width/2 + 10;
+                            bulletY = this.y;
+                            break;
+                        case 2: // вниз
+                            bulletX = this.x;
+                            bulletY = this.y + this.height/2 + 10;
+                            break;
+                        case 3: // влево
+                            bulletX = this.x - this.width/2 - 10;
+                            bulletY = this.y;
+                            break;
+                    }
+                    
+                    enemyBullets.push(new Bullet(bulletX, bulletY, this.direction, false));
+                    lastEnemyShotTime = currentTime;
+                }
+            }
+            
+            collidesWith(object) {
+                return this.x - this.width/2 < object.x + object.width &&
+                       this.x + this.width/2 > object.x &&
+                       this.y - this.height/2 < object.y + object.height &&
+                       this.y + this.height/2 > object.y;
+            }
+        }
+        
+        // Класс пули
+        class Bullet {
+            constructor(x, y, direction, isPlayerBullet) {
+                this.x = x;
+                this.y = y;
+                this.width = 4;
+                this.height = 4;
+                this.speed = 7;
+                this.direction = direction;
+                this.isPlayerBullet = isPlayerBullet;
+                this.color = isPlayerBullet ? '#ffff00' : '#ff6600';
+            }
+            
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x - this.width/2, this.y - this.height/2, this.width, this.height);
+            }
+            
+            update() {
+                // Движение пули в зависимости от направления
+                switch(this.direction) {
+                    case 0: // вверх
+                        this.y -= this.speed;
+                        break;
+                    case 1: // вправо
+                        this.x += this.speed;
+                        break;
+                    case 2: // вниз
+                        this.y += this.speed;
+                        break;
+                    case 3: // влево
+                        this.x -= this.speed;
+                        break;
+                }
+                
+                // Проверка выхода за границы экрана
+                return this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height;
+            }
+            
+            collidesWith(object) {
+                return this.x - this.width/2 < object.x + object.width &&
+                       this.x + this.width/2 > object.x &&
+                       this.y - this.height/2 < object.y + object.height &&
+                       this.y + this.height/2 > object.y;
+            }
+        }
+        
+        // Класс стены
+        class Wall {
+            constructor(x, y, width, height) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.color = '#666';
+            }
+            
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+            }
+        }
+        
+        // Инициализация игры
+        function init() {
+            player = new Player();
+            bullets = [];
+            enemyBullets = [];
+            enemies = [];
+            walls = [];
+            
+            // Создание стен
+            createWalls();
+            
+            // Создание врагов
+            createEnemies();
+            
+            // Обновление интерфейса
+            updateUI();
+            
+            gameRunning = true;
+            gameOverElement.style.display = 'none';
+        }
+        
+        // Создание стен
+        function createWalls() {
+            // Вертикальные стены
+            for (let i = 0; i < 5; i++) {
+                walls.push(new Wall(100 + i*100, 150, 20, 100));
+            }
+            
+            // Горизонтальные стены
+            for (let i = 0; i < 4; i++) {
+                walls.push(new Wall(200, 80 + i*80, 100, 20));
+            }
+        }
+        
+        // Создание врагов
+        function createEnemies() {
+            for (let i = 0; i < enemyCount; i++) {
+                let x, y;
+                let validPosition = false;
+                
+                // Генерация позиции, которая не пересекается со стенами и игроком
+                while (!validPosition) {
+                    x = 50 + Math.random() * (canvas.width - 100);
+                    y = 50 + Math.random() * (canvas.height / 2 - 100);
+                    
+                    const tempEnemy = {x: x, y: y, width: 30, height: 30};
+                    validPosition = true;
+                    
+                    // Проверка пересечения со стенами
+                    for (let wall of walls) {
+                        if (tempEnemy.x - tempEnemy.width/2 < wall.x + wall.width &&
+                            tempEnemy.x + tempEnemy.width/2 > wall.x &&
+                            tempEnemy.y - tempEnemy.height/2 < wall.y + wall.height &&
+                            tempEnemy.y + tempEnemy.height/2 > wall.y) {
+                            validPosition = false;
+                            break;
+                        }
+                    }
+                    
+                    // Проверка пересечения с игроком
+                    if (player && 
+                        tempEnemy.x - tempEnemy.width/2 < player.x + player.width/2 &&
+                        tempEnemy.x + tempEnemy.width/2 > player.x - player.width/2 &&
+                        tempEnemy.y - tempEnemy.height/2 < player.y + player.height/2 &&
+                        tempEnemy.y + tempEnemy.height/2 > player.y - player.height/2) {
+                        validPosition = false;
+                    }
+                }
+                
+                enemies.push(new Enemy(x, y));
+            }
+        }
+        
+        // Обновление интерфейса
+        function updateUI() {
+            livesElement.textContent = lives;
+            levelElement.textContent = level;
+            enemiesElement.textContent = enemies.length;
+        }
+        
+        // Основной игровой цикл
+        function gameLoop() {
+            if (!gameRunning) return;
+            
+            // Очистка холста
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Обновление и отрисовка игрока
+            player.update();
+            player.draw();
+            
+            // Обновление и отрисовка пуль игрока
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                if (bullets[i].update()) {
+                    bullets.splice(i, 1);
+                    continue;
+                }
+                
+                bullets[i].draw();
+                
+                // Проверка столкновений пуль с врагами
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    if (bullets[i].collidesWith(enemies[j])) {
+                        enemies.splice(j, 1);
+                        bullets.splice(i, 1);
+                        updateUI();
+                        break;
+                    }
+                }
+                
+                // Проверка столкновений пуль со стенами
+                for (let wall of walls) {
+                    if (bullets[i] && bullets[i].collidesWith(wall)) {
+                        bullets.splice(i, 1);
+                        break;
+                    }
+                }
+            }
+            
+            // Обновление и отрисовка врагов
+            for (let enemy of enemies) {
+                enemy.update();
+                enemy.draw();
+            }
+            
+            // Обновление и отрисовка вражеских пуль
+            for (let i = enemyBullets.length - 1; i >= 0; i--) {
+                if (enemyBullets[i].update()) {
+                    enemyBullets.splice(i, 1);
+                    continue;
+                }
+                
+                enemyBullets[i].draw();
+                
+                // Проверка столкновений вражеских пуль с игроком
+                if (enemyBullets[i].collidesWith(player)) {
+                    enemyBullets.splice(i, 1);
+                    lives--;
+                    updateUI();
+                    
+                    if (lives <= 0) {
+                        gameOver(false);
+                        return;
+                    }
+                }
+                
+                // Проверка столкновений вражеских пуль со стенами
+                for (let wall of walls) {
+                    if (enemyBullets[i] && enemyBullets[i].collidesWith(wall)) {
+                        enemyBullets.splice(i, 1);
+                        break;
+                    }
+                }
+            }
+            
+            // Отрисовка стен
+            for (let wall of walls) {
+                wall.draw();
+            }
+            
+            // Проверка завершения уровня
+            if (enemies.length === 0) {
+                level++;
+                enemyCount += 2;
+                createEnemies();
+                updateUI();
+            }
+            
+            // Запуск следующего кадра
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // Конец игры
+        function gameOver(isWin) {
+            gameRunning = false;
+            gameOverElement.style.display = 'block';
+            gameOverText.textContent = isWin ? 'ПОБЕДА!' : 'ИГРА ОКОНЧЕНА';
+        }
+        
+        // Обработчики событий
+        window.addEventListener('keydown', function(e) {
+            keys[e.key] = true;
+            
+            if (e.key === ' ' && gameRunning) {
+                player.shoot();
+                e.preventDefault();
+            }
+        });
+        
+        window.addEventListener('keyup', function(e) {
+            keys[e.key] = false;
+        });
+        
+        restartButton.addEventListener('click', function() {
+            lives = 3;
+            level = 1;
+            enemyCount = 5;
+            init();
+            gameLoop();
+        });
+        
+        // Запуск игры
+        init();
+        gameLoop();
+    </script>
+</body>
+</html>
